@@ -229,6 +229,32 @@
   // First load
   poll();
 
-  // Poll every 1.5 seconds
-  setInterval(poll, 1500);
+  // Setup WebSocket instead of Polling
+  function setupWebSocket() {
+    const wsUrl = API_URL.replace(/^http/, 'ws') + '/ws/orders';
+    const socket = new WebSocket(wsUrl);
+
+    socket.onopen = () => {
+      console.log('WebSocket connected');
+      poll(); // Fetch initial data on connect
+    };
+
+    socket.onmessage = (event) => {
+      if (event.data === 'refresh') {
+        poll();
+      }
+    };
+
+    socket.onclose = () => {
+      console.log('WebSocket disconnected, retrying in 3s...');
+      setTimeout(setupWebSocket, 3000);
+    };
+
+    socket.onerror = (error) => {
+      console.error('WebSocket error', error);
+      socket.close();
+    };
+  }
+
+  setupWebSocket();
 })();

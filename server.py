@@ -5,7 +5,7 @@ from datetime import datetime, date
 from typing import List, Optional
 
 import uvicorn
-from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi import FastAPI, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -63,6 +63,35 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title="Mala Queue Server", lifespan=lifespan)
+
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: list[WebSocket] = []
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+
+    def disconnect(self, websocket: WebSocket):
+        self.active_connections.remove(websocket)
+
+    async def broadcast(self, message: str):
+        for connection in list(self.active_connections):
+            try:
+                await connection.send_text(message)
+            except Exception:
+                pass
+
+manager = ConnectionManager()
+
+@app.websocket("/ws/orders")
+async def websocket_endpoint(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
 
 app.add_middleware(
     CORSMiddleware,
@@ -127,7 +156,7 @@ def read_today_orders(session: Session = Depends(get_session)):
     }
 
 @app.post("/api/orders", status_code=201)
-def create_order(order_data: OrderCreate, session: Session = Depends(get_session)):
+def create_order(order_data: OrderCreate, background_tasks: BackgroundTasks, session: Session = Depends(get_session)):
     date_str = order_data.date or get_today_date()
     
     if order_data.queueNumber is not None:
@@ -160,10 +189,12 @@ def create_order(order_data: OrderCreate, session: Session = Depends(get_session
     session.commit()
     session.refresh(order)
     
+    background_tasks.add_task(manager.broadcast, "refresh")
+    
     return {"success": True, "order": order, "queueNumber": order.queueNumber}
 
 @app.put("/api/orders/{order_id}")
-def update_order(order_id: str, order_update: OrderUpdate, session: Session = Depends(get_session)):
+def update_order(order_id: str, order_update: OrderUpdate, background_tasks: BackgroundTasks, session: Session = Depends(get_session)):
     order = session.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -192,20 +223,23 @@ def update_order(order_id: str, order_update: OrderUpdate, session: Session = De
     session.commit()
     session.refresh(order)
     
+    background_tasks.add_task(manager.broadcast, "refresh")
+    
     return {"success": True, "order": order}
 
 @app.delete("/api/orders/{order_id}")
-def delete_order(order_id: str, session: Session = Depends(get_session)):
+def delete_order(order_id: str, background_tasks: BackgroundTasks, session: Session = Depends(get_session)):
     order = session.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
         
     session.delete(order)
     session.commit()
+    background_tasks.add_task(manager.broadcast, "refresh")
     return {"success": True, "deleted": True}
 
 @app.delete("/api/orders")
-def clear_orders(date: str = None, clear: str = 'false', session: Session = Depends(get_session)):
+def clear_orders(background_tasks: BackgroundTasks, date: str = None, clear: str = 'false', session: Session = Depends(get_session)):
     if clear != 'true':
         raise HTTPException(status_code=400, detail="Must provide clear=true")
         
@@ -216,6 +250,8 @@ def clear_orders(date: str = None, clear: str = 'false', session: Session = Depe
     for order in orders:
         session.delete(order)
     session.commit()
+    
+    background_tasks.add_task(manager.broadcast, "refresh")
     
     return {"success": True, "message": f"Cleared all orders for {target_date}"}
 

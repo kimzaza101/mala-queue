@@ -1848,8 +1848,36 @@
 
     setInterval(checkDayChange, 60000);
 
-    // Poll server for new orders every 5 seconds
-    setInterval(fetchAndMergeServerOrders, 5000);
+    // Setup WebSocket instead of Polling
+    function setupWebSocket() {
+      const wsUrl = API_URL.replace(/^http/, 'ws') + '/ws/orders';
+      const socket = new WebSocket(wsUrl);
+
+      socket.onopen = () => {
+        console.log('WebSocket connected');
+        updateServerStatusUI(true);
+        fetchAndMergeServerOrders();
+      };
+
+      socket.onmessage = (event) => {
+        if (event.data === 'refresh') {
+          fetchAndMergeServerOrders();
+        }
+      };
+
+      socket.onclose = () => {
+        console.log('WebSocket disconnected, retrying in 3s...');
+        updateServerStatusUI(false);
+        setTimeout(setupWebSocket, 3000);
+      };
+
+      socket.onerror = (error) => {
+        console.error('WebSocket error', error);
+        socket.close();
+      };
+    }
+
+    setupWebSocket();
 
     console.log('🌶️ Mala Queue System initialized!');
     console.log(`📋 ${state.orders.length} orders loaded for ${state.date}`);
