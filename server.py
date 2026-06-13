@@ -1,16 +1,17 @@
-"""
-🌶️ Mala Queue Server - REST API Backend with SQLite
-Serves static files + JSON API for order management
-"""
-
-import json
-import os
-import sqlite3
 import sys
+import os
 import uuid
 from datetime import datetime, date
-from http.server import HTTPServer, SimpleHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
+from typing import List, Optional
+
+import uvicorn
+from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlmodel import Field, Session, SQLModel, create_engine, select, func
+from contextlib import asynccontextmanager
 
 if sys.stdout.encoding != 'utf-8':
     try:
@@ -25,364 +26,212 @@ DB_PATH = os.path.join(BASE_DIR, 'mala_queue.db')
 PRICE_PER_STICK = 10
 PRICE_PER_SAUCE = 10
 
+sqlite_url = f"sqlite:///{DB_PATH}"
+engine = create_engine(sqlite_url, connect_args={"check_same_thread": False})
+
+class Order(SQLModel, table=True):
+    __tablename__ = "orders"
+    __table_args__ = {'extend_existing': True}
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    date_str: str = Field(index=True)
+    queueNumber: int = Field(default=0)
+    stickCount: int = Field(default=0)
+    type: str = Field(default="grill")
+    spiceLevel: Optional[str] = Field(default=None)
+    dineOption: Optional[str] = Field(default=None)
+    sauceCount: int = Field(default=0)
+    totalPrice: int = Field(default=0)
+    paymentMethod: Optional[str] = Field(default=None)
+    isPaid: bool = Field(default=False)
+    isPickedUp: bool = Field(default=False)
+    createdAt: str = Field(default_factory=lambda: datetime.now().isoformat())
+    updatedAt: str = Field(default_factory=lambda: datetime.now().isoformat())
+
+def create_db_and_tables():
+    SQLModel.metadata.create_all(engine)
+
+def get_session():
+    with Session(engine) as session:
+        yield session
 
 def get_today_date():
     return date.today().isoformat()
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_db_and_tables()
+    yield
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+app = FastAPI(title="Mala Queue Server", lifespan=lifespan)
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-def init_db():
-    conn = get_db()
-    c = conn.cursor()
-    c.execute('''
-        CREATE TABLE IF NOT EXISTS orders (
-            id TEXT PRIMARY KEY,
-            date_str TEXT,
-            queueNumber INTEGER,
-            stickCount INTEGER,
-            type TEXT,
-            spiceLevel TEXT,
-            dineOption TEXT,
-            sauceCount INTEGER,
-            totalPrice INTEGER,
-            paymentMethod TEXT,
-            isPaid INTEGER,
-            isPickedUp INTEGER,
-            createdAt TEXT,
-            updatedAt TEXT
-        )
-    ''')
-    conn.commit()
-    conn.close()
+class OrderCreate(BaseModel):
+    id: Optional[str] = None
+    date: Optional[str] = None
+    queueNumber: Optional[int] = None
+    stickCount: Optional[int] = 0
+    type: Optional[str] = "grill"
+    spiceLevel: Optional[str] = None
+    dineOption: Optional[str] = None
+    sauceCount: Optional[int] = 0
+    paymentMethod: Optional[str] = None
+    isPaid: Optional[bool] = True
+    isPickedUp: Optional[bool] = False
+    createdAt: Optional[str] = None
+    updatedAt: Optional[str] = None
 
+class OrderUpdate(BaseModel):
+    stickCount: Optional[int] = None
+    type: Optional[str] = None
+    spiceLevel: Optional[str] = None
+    dineOption: Optional[str] = None
+    sauceCount: Optional[int] = None
+    paymentMethod: Optional[str] = None
+    isPaid: Optional[bool] = None
+    isPickedUp: Optional[bool] = None
+    updatedAt: Optional[str] = None
 
-def migrate_json_to_sqlite():
-    if not os.path.exists(DATA_DIR):
-        return
-
-    conn = get_db()
-    c = conn.cursor()
-
-    for filename in os.listdir(DATA_DIR):
-        if not filename.endswith('.json'):
-            continue
-        
-        date_str = filename.replace('.json', '')
-        filepath = os.path.join(DATA_DIR, filename)
-        
-        try:
-            with open(filepath, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                orders = data.get('orders', [])
-                
-                for order in orders:
-                    # Check if exists
-                    c.execute("SELECT 1 FROM orders WHERE id = ?", (order['id'],))
-                    if c.fetchone():
-                        continue
-                        
-                    c.execute('''
-                        INSERT INTO orders (
-                            id, date_str, queueNumber, stickCount, type, spiceLevel,
-                            dineOption, sauceCount, totalPrice, paymentMethod, isPaid,
-                            isPickedUp, createdAt, updatedAt
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ''', (
-                        order['id'],
-                        date_str,
-                        order.get('queueNumber', 0),
-                        order.get('stickCount', 0),
-                        order.get('type', 'grill'),
-                        order.get('spiceLevel'),
-                        order.get('dineOption'),
-                        order.get('sauceCount', 0),
-                        order.get('totalPrice', 0),
-                        order.get('paymentMethod'),
-                        1 if order.get('isPaid') else 0,
-                        1 if order.get('isPickedUp') else 0,
-                        order.get('createdAt', datetime.now().isoformat()),
-                        order.get('updatedAt', datetime.now().isoformat())
-                    ))
-            conn.commit()
-            
-            # Rename migrated file to avoid re-migrating
-            os.replace(filepath, filepath + '.migrated')
-            print(f"[MIGRATION] Migrated {filename} to SQLite.")
-        except Exception as e:
-            print(f"[MIGRATION ERROR] Failed to migrate {filename}: {e}")
-
-    conn.close()
-
-
-def load_orders(date_str):
-    conn = get_db()
-    c = conn.cursor()
-    c.execute("SELECT * FROM orders WHERE date_str = ? ORDER BY queueNumber ASC", (date_str,))
-    rows = c.fetchall()
+@app.get("/api/orders")
+def read_orders(date: str = None, session: Session = Depends(get_session)):
+    target_date = date or get_today_date()
+    statement = select(Order).where(Order.date_str == target_date).order_by(Order.queueNumber)
+    orders = session.exec(statement).all()
     
-    orders = []
-    max_q = 0
-    for r in rows:
-        order = dict(r)
-        order['isPaid'] = bool(order['isPaid'])
-        order['isPickedUp'] = bool(order['isPickedUp'])
-        orders.append(order)
-        if order['queueNumber'] > max_q:
-            max_q = order['queueNumber']
-            
-    conn.close()
-    return {'nextQueueNumber': max_q + 1, 'orders': orders}
+    next_q = 1
+    if orders:
+        next_q = max([o.queueNumber for o in orders]) + 1
+        
+    return {"orders": orders, "nextQueueNumber": next_q}
 
-
-def json_response(handler, data, status=200):
-    handler.send_response(status)
-    handler.send_header('Content-Type', 'application/json; charset=utf-8')
-    handler.send_header('Access-Control-Allow-Origin', '*')
-    handler.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-    handler.send_header('Access-Control-Allow-Headers', 'Content-Type')
-    handler.end_headers()
-    handler.wfile.write(json.dumps(data, ensure_ascii=False).encode('utf-8'))
-
-
-def parse_post_body(handler):
-    length = int(handler.headers.get('Content-Length', 0))
-    if length == 0:
-        return {}
-    raw = handler.rfile.read(length)
-    return json.loads(raw.decode('utf-8'))
-
-
-class MalaHandler(SimpleHTTPRequestHandler):
-
-    def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-        self.end_headers()
-
-    def do_HEAD(self):
-        parsed = urlparse(self.path)
-        path = parsed.path
-        if path == '/api/orders':
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-            self.end_headers()
-            return
-        super().do_HEAD()
-
-    def do_GET(self):
-        parsed = urlparse(self.path)
-        path = parsed.path
-
-        if path == '/api/orders':
-            params = parse_qs(parsed.query)
-            date_str = params.get('date', [get_today_date()])[0]
-            data = load_orders(date_str)
-            return json_response(self, {'orders': data['orders'], 'nextQueueNumber': data['nextQueueNumber']})
-
-        if path == '/api/today':
-            today = get_today_date()
-            data = load_orders(today)
-            return json_response(self, {
-                'date': today,
-                'orders': data['orders'],
-                'nextQueueNumber': data['nextQueueNumber'],
-            })
-
-        return super().do_GET()
-
-    def do_POST(self):
-        parsed = urlparse(self.path)
-        path = parsed.path
-
-        if path == '/api/orders':
-            body = parse_post_body(self)
-            date_str = body.get('date', get_today_date())
-            
-            stick_count = int(body.get('stickCount', 0))
-            sauce_count = int(body.get('sauceCount', 0))
-            total_price = stick_count * PRICE_PER_STICK + sauce_count * PRICE_PER_SAUCE
-            
-            conn = get_db()
-            c = conn.cursor()
-
-            # Fetch next queue if client didn't provide one
-            client_q = body.get('queueNumber')
-            if client_q is not None:
-                next_q = int(client_q)
-            else:
-                c.execute("SELECT MAX(queueNumber) as m FROM orders WHERE date_str = ?", (date_str,))
-                row = c.fetchone()
-                next_q = (row['m'] or 0) + 1
-
-
-            order = {
-                'id': body.get('id', str(uuid.uuid4())),
-                'date_str': date_str,
-                'queueNumber': next_q,
-                'stickCount': stick_count,
-                'type': body.get('type', 'grill'),
-                'spiceLevel': body.get('spiceLevel'),
-                'dineOption': body.get('dineOption'),
-                'sauceCount': sauce_count,
-                'totalPrice': total_price,
-                'paymentMethod': body.get('paymentMethod', 'cash') if body.get('isPaid', True) else None,
-                'isPaid': 1 if body.get('isPaid', True) else 0,
-                'isPickedUp': 1 if body.get('isPickedUp', False) else 0,
-                'createdAt': body.get('createdAt', datetime.now().isoformat()),
-                'updatedAt': body.get('updatedAt', datetime.now().isoformat()),
-            }
-
-            if order['type'] == 'shabu':
-                order['spiceLevel'] = None
-            elif order['type'] == 'grill':
-                order['dineOption'] = None
-
-            c.execute('''
-                INSERT INTO orders (
-                    id, date_str, queueNumber, stickCount, type, spiceLevel,
-                    dineOption, sauceCount, totalPrice, paymentMethod, isPaid,
-                    isPickedUp, createdAt, updatedAt
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                order['id'], order['date_str'], order['queueNumber'], order['stickCount'],
-                order['type'], order['spiceLevel'], order['dineOption'], order['sauceCount'],
-                order['totalPrice'], order['paymentMethod'], order['isPaid'],
-                order['isPickedUp'], order['createdAt'], order['updatedAt']
-            ))
-            conn.commit()
-            conn.close()
-            
-            # Format back for frontend
-            order['isPaid'] = bool(order['isPaid'])
-            order['isPickedUp'] = bool(order['isPickedUp'])
-
-            return json_response(self, {'success': True, 'order': order, 'queueNumber': order['queueNumber']}, 201)
-
-        return json_response(self, {'error': 'Not found'}, 404)
-
-    def do_PUT(self):
-        parsed = urlparse(self.path)
-        path = parsed.path
-
-        if path.startswith('/api/orders/'):
-            order_id = path.split('/')[-1]
-            body = parse_post_body(self)
-            
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("SELECT * FROM orders WHERE id = ?", (order_id,))
-            row = c.fetchone()
-            
-            if not row:
-                conn.close()
-                return json_response(self, {'error': 'Order not found'}, 404)
-                
-            order = dict(row)
-            
-            if 'stickCount' in body:
-                order['stickCount'] = int(body['stickCount'])
-            if 'type' in body:
-                order['type'] = body['type']
-            if 'spiceLevel' in body:
-                order['spiceLevel'] = body['spiceLevel']
-            if 'dineOption' in body:
-                order['dineOption'] = body['dineOption']
-            if 'sauceCount' in body:
-                order['sauceCount'] = int(body['sauceCount'])
-            if 'isPaid' in body:
-                order['isPaid'] = 1 if body['isPaid'] else 0
-            if 'paymentMethod' in body:
-                order['paymentMethod'] = body['paymentMethod']
-            if 'isPickedUp' in body:
-                order['isPickedUp'] = 1 if body['isPickedUp'] else 0
-            if 'updatedAt' in body:
-                order['updatedAt'] = body['updatedAt']
-            else:
-                order['updatedAt'] = datetime.now().isoformat()
-
-            order['totalPrice'] = order['stickCount'] * PRICE_PER_STICK + (order.get('sauceCount', 0) * PRICE_PER_SAUCE)
-
-            c.execute('''
-                UPDATE orders SET
-                    stickCount = ?, type = ?, spiceLevel = ?, dineOption = ?,
-                    sauceCount = ?, totalPrice = ?, paymentMethod = ?, isPaid = ?,
-                    isPickedUp = ?, updatedAt = ?
-                WHERE id = ?
-            ''', (
-                order['stickCount'], order['type'], order['spiceLevel'], order['dineOption'],
-                order['sauceCount'], order['totalPrice'], order['paymentMethod'], order['isPaid'],
-                order['isPickedUp'], order['updatedAt'], order['id']
-            ))
-            conn.commit()
-            conn.close()
-            
-            order['isPaid'] = bool(order['isPaid'])
-            order['isPickedUp'] = bool(order['isPickedUp'])
-
-            return json_response(self, {'success': True, 'order': order})
-
-        return json_response(self, {'error': 'Not found'}, 404)
-
-    def do_DELETE(self):
-        parsed = urlparse(self.path)
-        path = parsed.path
-        params = parse_qs(parsed.query)
-
-        if path == '/api/orders' and params.get('clear', ['false'])[0] == 'true':
-            date_str = params.get('date', [get_today_date()])[0]
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("DELETE FROM orders WHERE date_str = ?", (date_str,))
-            conn.commit()
-            conn.close()
-            return json_response(self, {'success': True, 'message': f'Cleared all orders for {date_str}'})
-
-        if path.startswith('/api/orders/'):
-            order_id = path.split('/')[-1]
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("DELETE FROM orders WHERE id = ?", (order_id,))
-            deleted = c.rowcount > 0
-            conn.commit()
-            conn.close()
-
-            if deleted:
-                return json_response(self, {'success': True, 'deleted': True})
-            return json_response(self, {'error': 'Order not found'}, 404)
-
-        return json_response(self, {'error': 'Not found'}, 404)
-
-    def log_message(self, format, *args):
-        msg = format % args
-        if '/api/' in msg:
-            print(f'[API] {msg}')
-        else:
-            super().log_message(format, *args)
-
-
-if __name__ == '__main__':
-    print('🔧 Initializing SQLite Database...')
-    init_db()
-    migrate_json_to_sqlite()
+@app.get("/api/today")
+def read_today_orders(session: Session = Depends(get_session)):
+    today = get_today_date()
+    statement = select(Order).where(Order.date_str == today).order_by(Order.queueNumber)
+    orders = session.exec(statement).all()
     
-    port = 8766
-    server = HTTPServer(('0.0.0.0', port), MalaHandler)
-    print(f'🌶️ Mala Queue Server running on http://localhost:{port}')
-    print(f'🗄️ Database: {DB_PATH}')
-    print(f'📋 API: http://localhost:{port}/api/today')
-    print('Press Ctrl+C to stop')
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print('\n👋 Server stopped')
-        server.server_close()
+    next_q = 1
+    if orders:
+        next_q = max([o.queueNumber for o in orders]) + 1
+        
+    return {
+        "date": today,
+        "orders": orders,
+        "nextQueueNumber": next_q
+    }
+
+@app.post("/api/orders", status_code=201)
+def create_order(order_data: OrderCreate, session: Session = Depends(get_session)):
+    date_str = order_data.date or get_today_date()
+    
+    if order_data.queueNumber is not None:
+        next_q = order_data.queueNumber
+    else:
+        statement = select(func.max(Order.queueNumber)).where(Order.date_str == date_str)
+        max_q = session.exec(statement).first()
+        next_q = (max_q or 0) + 1
+
+    total_price = (order_data.stickCount or 0) * PRICE_PER_STICK + (order_data.sauceCount or 0) * PRICE_PER_SAUCE
+    
+    order = Order(
+        id=order_data.id or str(uuid.uuid4()),
+        date_str=date_str,
+        queueNumber=next_q,
+        stickCount=order_data.stickCount,
+        type=order_data.type,
+        spiceLevel=order_data.spiceLevel if order_data.type == 'grill' else None,
+        dineOption=order_data.dineOption if order_data.type == 'shabu' else None,
+        sauceCount=order_data.sauceCount,
+        totalPrice=total_price,
+        paymentMethod=order_data.paymentMethod if order_data.isPaid else None,
+        isPaid=order_data.isPaid,
+        isPickedUp=order_data.isPickedUp,
+        createdAt=order_data.createdAt or datetime.now().isoformat(),
+        updatedAt=order_data.updatedAt or datetime.now().isoformat()
+    )
+    
+    session.add(order)
+    session.commit()
+    session.refresh(order)
+    
+    return {"success": True, "order": order, "queueNumber": order.queueNumber}
+
+@app.put("/api/orders/{order_id}")
+def update_order(order_id: str, order_update: OrderUpdate, session: Session = Depends(get_session)):
+    order = session.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+        
+    if order_update.stickCount is not None:
+        order.stickCount = order_update.stickCount
+    if order_update.type is not None:
+        order.type = order_update.type
+    if order_update.spiceLevel is not None:
+        order.spiceLevel = order_update.spiceLevel
+    if order_update.dineOption is not None:
+        order.dineOption = order_update.dineOption
+    if order_update.sauceCount is not None:
+        order.sauceCount = order_update.sauceCount
+    if order_update.paymentMethod is not None:
+        order.paymentMethod = order_update.paymentMethod
+    if order_update.isPaid is not None:
+        order.isPaid = order_update.isPaid
+    if order_update.isPickedUp is not None:
+        order.isPickedUp = order_update.isPickedUp
+    
+    order.updatedAt = order_update.updatedAt or datetime.now().isoformat()
+    order.totalPrice = order.stickCount * PRICE_PER_STICK + order.sauceCount * PRICE_PER_SAUCE
+    
+    session.add(order)
+    session.commit()
+    session.refresh(order)
+    
+    return {"success": True, "order": order}
+
+@app.delete("/api/orders/{order_id}")
+def delete_order(order_id: str, session: Session = Depends(get_session)):
+    order = session.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+        
+    session.delete(order)
+    session.commit()
+    return {"success": True, "deleted": True}
+
+@app.delete("/api/orders")
+def clear_orders(date: str = None, clear: str = 'false', session: Session = Depends(get_session)):
+    if clear != 'true':
+        raise HTTPException(status_code=400, detail="Must provide clear=true")
+        
+    target_date = date or get_today_date()
+    statement = select(Order).where(Order.date_str == target_date)
+    orders = session.exec(statement).all()
+    
+    for order in orders:
+        session.delete(order)
+    session.commit()
+    
+    return {"success": True, "message": f"Cleared all orders for {target_date}"}
+
+@app.get("/")
+def serve_index():
+    return FileResponse(os.path.join(BASE_DIR, "index.html"))
+
+@app.get("/{filename}")
+def serve_root_files(filename: str):
+    allowed_files = ['index.html', 'display.html', 'app.js', 'display.js', 'style.css', 'favicon.ico']
+    if filename in allowed_files:
+        filepath = os.path.join(BASE_DIR, filename)
+        if os.path.exists(filepath):
+            return FileResponse(filepath)
+    raise HTTPException(status_code=404, detail="Not found")
+
+if __name__ == "__main__":
+    print('🌶️ Starting Mala Queue Server (FastAPI + SQLModel)')
+    uvicorn.run("server:app", host="0.0.0.0", port=8766, reload=True)
