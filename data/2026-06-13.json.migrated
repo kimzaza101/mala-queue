@@ -1,0 +1,33 @@
+{
+  "nextQueueNumber": 12,
+  "orders": [
+    {
+      "id": "1781353048588zuvwd",
+      "queueNumber": 10,
+      "stickCount": 10,
+      "type": "grill",
+      "spiceLevel": "กลาง",
+      "dineOption": null,
+      "sauceCount": 0,
+      "totalPrice": 100,
+      "paymentMethod": "government",
+      "isPaid": true,
+      "isPickedUp": true,
+      "createdAt": "2026-06-13T12:17:28.588Z"
+    },
+    {
+      "id": "1781353118981ppixu",
+      "queueNumber": 11,
+      "stickCount": 6,
+      "type": "shabu",
+      "spiceLevel": null,
+      "dineOption": "dine-in",
+      "sauceCount": 1,
+      "totalPrice": 70,
+      "paymentMethod": "government",
+      "isPaid": true,
+      "isPickedUp": true,
+      "createdAt": "2026-06-13T12:18:38.981Z"
+    }
+  ]
+}

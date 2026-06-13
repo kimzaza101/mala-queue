@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="ระบบจัดการคิวลูกค้าร้านหมาล่า - จัดการออเดอร์รวดเร็วภายใน 1 วินาที">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>🌶️ ระบบจัดการคิว ร้านหมาล่า</title>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+
+  <!-- ======== HEADER ======== -->
+  <header id="app-header">
+    <div class="header-content">
+      <div class="header-left">
+        <h1>🌶️ ร้านหมาล่า</h1>
+        <span class="header-subtitle">ระบบจัดการคิว</span>
+      <span id="server-status" class="server-status server-status--offline" title="เชื่อมต่อเซิร์ฟเวอร์">🔴</span>
+      </div>
+      <div class="header-right">
+        <button id="btn-shortcuts" class="header-btn hidden" style="display: none;" title="ดูคีย์ลัด">
+          <span>⌨️</span> คีย์ลัด
+        </button>
+        <button id="btn-summary" class="header-btn header-btn--primary" title="สรุปยอดขายวันนี้">
+          <span>📊</span> สรุปยอด
+        </button>
+        <button id="btn-settings" class="header-btn" title="ตั้งค่าระบบ">
+          <span>⚙️</span> ตั้งค่า
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======== MAIN CONTENT ======== -->
+  <main id="main-content">
+
+    <!-- ---- FORM PANEL (Left) ---- -->
+    <section class="form-panel" id="form-panel">
+      <div class="panel-header">
+        <h2>➕ สร้างออเดอร์ใหม่</h2>
+        <span class="queue-badge" id="next-queue-badge">คิวถัดไป: #1</span>
+      </div>
+
+      <!-- จำนวนไม้ -->
+      <div class="form-group" id="group-sticks">
+        <label class="form-label">🥢 จำนวนไม้ <small>(ไม้ละ 10฿)</small></label>
+        <div class="stick-input-row">
+          <button class="stick-btn stick-btn--minus" id="btn-stick-minus" type="button">−</button>
+          <input type="number" id="input-sticks" class="stick-input" min="1" max="999" placeholder="พิมพ์จำนวน" autocomplete="off">
+          <button class="stick-btn stick-btn--plus" id="btn-stick-plus" type="button">+</button>
+        </div>
+        <div class="price-display" id="price-display">
+          ราคา: <strong id="total-price">0</strong> บาท
+        </div>
+        <!-- Quick presets -->
+        <div class="quick-presets">
+          <button class="preset-btn" data-sticks="1">1</button>
+          <button class="preset-btn" data-sticks="2">2</button>
+          <button class="preset-btn" data-sticks="3">3</button>
+          <button class="preset-btn" data-sticks="5">5</button>
+          <button class="preset-btn" data-sticks="10">10</button>
+          <button class="preset-btn" data-sticks="15">15</button>
+          <button class="preset-btn" data-sticks="20">20</button>
+        </div>
+      </div>
+
+      <!-- ประเภท -->
+      <div class="form-group" id="group-type">
+        <label class="form-label">🍳 ประเภท</label>
+        <div class="btn-group" data-group="type">
+          <button class="option-btn option-btn--grill selected" data-value="grill">
+            🔥 ปิ้งย่าง <kbd>G</kbd>
+          </button>
+          <button class="option-btn option-btn--shabu" data-value="shabu">
+            🍲 ชาบู <kbd>S</kbd>
+          </button>
+        </div>
+      </div>
+
+      <!-- ระดับเผ็ด (ปิ้งย่างเท่านั้น) -->
+      <div class="form-group" id="group-spice">
+        <label class="form-label">🌶️ ระดับเผ็ด</label>
+        <div class="btn-group" data-group="spice">
+          <button class="option-btn option-btn--spice-sweet" data-value="หวาน">
+            😊 หวาน <kbd>Q</kbd>
+          </button>
+          <button class="option-btn option-btn--spice-little" data-value="น้อย">
+            🌶️ น้อย <kbd>W</kbd>
+          </button>
+          <button class="option-btn option-btn--spice-medium selected" data-value="กลาง">
+            🌶️🌶️ กลาง <kbd>E</kbd>
+          </button>
+          <button class="option-btn option-btn--spice-hot" data-value="มาก">
+            🔥 มาก <kbd>R</kbd>
+          </button>
+          <button class="option-btn option-btn--spice-custom" data-value="custom" id="btn-custom-spice">
+            ✏️ กำหนดเอง <kbd>X</kbd>
+          </button>
+        </div>
+        <div class="custom-spice-row hidden" id="custom-spice-row">
+          <span class="custom-spice-prefix">เผ็ด x</span>
+          <input type="number" id="input-custom-spice" class="custom-spice-input" min="1" max="100" placeholder="เท่า">
+        </div>
+      </div>
+
+      <!-- แบบทาน (ชาบูเท่านั้น) -->
+      <div class="form-group hidden" id="group-dine">
+        <label class="form-label">🍽️ แบบทาน</label>
+        <div class="btn-group" data-group="dine">
+          <button class="option-btn option-btn--dine selected" data-value="dine-in">
+            🍽️ ทานเลย <kbd>D</kbd>
+          </button>
+          <button class="option-btn option-btn--takeaway" data-value="takeaway">
+            🥡 ห่อกลับ <kbd>H</kbd>
+          </button>
+        </div>
+      </div>
+
+      <!-- น้ำจิ้ม -->
+      <div class="form-group" id="group-sauce">
+        <label class="form-label">🥣 น้ำจิ้ม <small>(ถ้วยละ 10฿)</small></label>
+        <div class="sauce-input-row">
+          <button class="stick-btn stick-btn--minus" id="btn-sauce-minus" type="button">−</button>
+          <span class="sauce-count" id="sauce-count">0</span>
+          <button class="stick-btn stick-btn--plus" id="btn-sauce-plus" type="button">+</button>
+          <span class="sauce-price" id="sauce-price"></span>
+        </div>
+      </div>
+
+      <!-- สถานะจ่ายเงิน (อยู่ก่อนวิธีจ่าย) -->
+      <div class="form-group" id="group-paid">
+        <label class="form-label">💰 สถานะจ่ายเงิน</label>
+        <div class="btn-group" data-group="paid">
+          <button class="option-btn option-btn--paid selected" data-value="true">
+            ✅ จ่ายแล้ว <kbd>Y</kbd>
+          </button>
+          <button class="option-btn option-btn--unpaid" data-value="false">
+            ❌ ยังไม่จ่าย <kbd>U</kbd>
+          </button>
+        </div>
+      </div>
+
+      <!-- วิธีจ่ายเงิน (ซ่อนเมื่อยังไม่จ่าย) -->
+      <div class="form-group" id="group-payment">
+        <label class="form-label">💳 วิธีจ่ายเงิน</label>
+        <div class="btn-group" data-group="payment">
+          <button class="option-btn option-btn--cash selected" data-value="cash">
+            💵 เงินสด <kbd>C</kbd>
+          </button>
+          <button class="option-btn option-btn--transfer" data-value="transfer">
+            📱 โอน <kbd>T</kbd>
+          </button>
+          <button class="option-btn option-btn--gov" data-value="government">
+            🏛️ โครงการรัฐ <kbd>P</kbd>
+          </button>
+        </div>
+      </div>
+
+      <!-- Submit -->
+      <button id="btn-submit" class="submit-btn" type="button">
+        🔥 บันทึกออเดอร์ <kbd>Enter</kbd>
+      </button>
+      <div class="submit-hint" id="submit-hint"></div>
+    </section>
+
+    <!-- ---- QUEUE PANEL (Right) ---- -->
+    <section class="queue-panel" id="queue-panel">
+      <div class="panel-header">
+        <div class="panel-header-title" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <h2>📋 คิววันที่</h2>
+          <input type="date" id="input-date" class="date-picker-input">
+          <button id="btn-today" class="btn-today hidden">กลับสู่วันนี้</button>
+          <span class="order-count" id="order-count">(0)</span>
+        </div>
+        <div class="queue-filters">
+          <button class="filter-btn selected" data-filter="all" id="filter-all">ทั้งหมด</button>
+          <button class="filter-btn" data-filter="unpaid" id="filter-unpaid">💰 ยังไม่จ่าย</button>
+          <button class="filter-btn" data-filter="not-picked" id="filter-not-picked">📦 ยังไม่รับ</button>
+        </div>
+      </div>
+      <div class="queue-list" id="queue-list">
+        <div class="queue-empty" id="queue-empty">
+          <div class="queue-empty-icon">🌶️</div>
+          <p>ยังไม่มีออเดอร์วันนี้</p>
+          <small>กรอกข้อมูลด้านซ้ายเพื่อเริ่มต้น</small>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ======== FOOTER STATS ======== -->
+  <footer id="app-footer">
+    <div class="stats-bar">
+      <div class="stat-item">
+        <span class="stat-icon">📋</span>
+        <span class="stat-label">ออเดอร์</span>
+        <span class="stat-value" id="stat-orders">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-icon">🥢</span>
+        <span class="stat-label">ไม้รวม</span>
+        <span class="stat-value" id="stat-sticks">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-icon">💰</span>
+        <span class="stat-label">ยอดรวม</span>
+        <span class="stat-value" id="stat-revenue">0฿</span>
+      </div>
+      <div class="stat-item stat-item--warning">
+        <span class="stat-icon">⏳</span>
+        <span class="stat-label">ยังไม่จ่าย</span>
+        <span class="stat-value" id="stat-unpaid">0</span>
+      </div>
+      <div class="stat-item stat-item--info">
+        <span class="stat-icon">📦</span>
+        <span class="stat-label">ยังไม่รับ</span>
+        <span class="stat-value" id="stat-not-picked">0</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ======== SUMMARY MODAL ======== -->
+  <div class="modal-overlay hidden" id="modal-overlay">
+    <div class="modal" id="summary-modal">
+      <div class="modal-header">
+        <h2>📊 สรุปยอดขายวันนี้</h2>
+        <button class="modal-close" id="btn-close-modal">&times;</button>
+      </div>
+      <div class="modal-body" id="summary-body">
+        <!-- Rendered by JS -->
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button class="modal-btn" id="btn-export-sheets" style="background: rgba(46, 213, 115, 0.15); border-color: var(--success); color: var(--success);">
+          📤 ส่งยอดเข้า Google Sheets
+        </button>
+        <button class="modal-btn" id="btn-close-summary">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======== SHORTCUTS MODAL ======== -->
+  <div class="modal-overlay hidden" id="shortcuts-overlay">
+    <div class="modal modal--compact" id="shortcuts-modal">
+      <div class="modal-header">
+        <h2>⌨️ คีย์ลัด</h2>
+        <button class="modal-close" id="btn-close-shortcuts">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="shortcuts-grid">
+          <div class="shortcut-group">
+            <h3>ประเภท</h3>
+            <div class="shortcut-item"><kbd>G</kbd> ปิ้งย่าง</div>
+            <div class="shortcut-item"><kbd>S</kbd> ชาบู</div>
+          </div>
+          <div class="shortcut-group">
+            <h3>ระดับเผ็ด</h3>
+            <div class="shortcut-item"><kbd>Q</kbd> หวาน</div>
+            <div class="shortcut-item"><kbd>W</kbd> น้อย</div>
+            <div class="shortcut-item"><kbd>E</kbd> กลาง</div>
+            <div class="shortcut-item"><kbd>R</kbd> มาก</div>
+            <div class="shortcut-item"><kbd>X</kbd> กำหนดเอง</div>
+          </div>
+          <div class="shortcut-group">
+            <h3>แบบทาน (ชาบู)</h3>
+            <div class="shortcut-item"><kbd>D</kbd> ทานเลย</div>
+            <div class="shortcut-item"><kbd>H</kbd> ห่อกลับ</div>
+          </div>
+          <div class="shortcut-group">
+            <h3>สถานะการจ่าย</h3>
+            <div class="shortcut-item"><kbd>Y</kbd> จ่ายแล้ว</div>
+            <div class="shortcut-item"><kbd>U</kbd> ยังไม่จ่าย</div>
+          </div>
+          <div class="shortcut-group">
+            <h3>วิธีจ่ายเงิน</h3>
+            <div class="shortcut-item"><kbd>C</kbd> เงินสด</div>
+            <div class="shortcut-item"><kbd>T</kbd> โอน</div>
+            <div class="shortcut-item"><kbd>P</kbd> โครงการรัฐ</div>
+          </div>
+          <div class="shortcut-group">
+            <h3>อื่นๆ</h3>
+            <div class="shortcut-item"><kbd>Enter</kbd> บันทึก</div>
+            <div class="shortcut-item"><kbd>Esc</kbd> รีเซ็ตฟอร์ม</div>
+            <div class="shortcut-item"><kbd>Tab</kbd> ไปช่องถัดไป</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="modal-btn" id="btn-close-shortcuts2">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======== SETTINGS MODAL ======== -->
+  <div class="modal-overlay hidden" id="settings-overlay">
+    <div class="modal" id="settings-modal" style="max-width: 500px;">
+      <div class="modal-header">
+        <h2>⚙️ ตั้งค่าระบบ</h2>
+        <button class="modal-close" id="btn-close-settings">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label class="form-label">🔗 Google Apps Script Webhook URL</label>
+          <input type="text" id="input-webhook-url" class="form-input" placeholder="https://script.google.com/macros/s/.../exec">
+          <small style="color: var(--text-muted); display: block; margin-top: 0.5rem; line-height: 1.4;">
+            วาง URL ของ Web App ที่ได้จาก Google Apps Script ที่นี่ เพื่อให้ปุ่ม "ส่งยอดเข้า Google Sheets" ทำงานได้
+          </small>
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
+        <button class="modal-btn" id="btn-clear" style="background: rgba(255, 75, 75, 0.2); color: #ff4b4b;">🗑️ ล้างคิวทั้งหมด</button>
+        <button class="modal-btn" id="btn-save-settings" style="background: rgba(255, 255, 255, 0.1);">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======== TOAST ======== -->
+  <div class="toast hidden" id="toast">
+    <span class="toast-icon" id="toast-icon">✅</span>
+    <span class="toast-msg" id="toast-msg"></span>
+  </div>
+
+  <script src="app.js?v=6"></script>
+</body>
+</html>
